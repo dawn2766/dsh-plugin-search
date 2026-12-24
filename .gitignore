@@ -1,0 +1,11 @@
+node_modules/
+coverage/
+*.tgz
+*.log
+.env*
+.npmrc
+.idea/
+.vscode/
+.DS_Store
+keys.json
+*.local.*

@@ -1,0 +1,9 @@
+# Defaults at the bundle layer only. Explicit user selections take precedence.
+- id: web
+  config:
+    searchProvider: dawn-search
+    fetchProvider: dawn-search
+
+- insert:
+    - id: dawn-search
+      name: '@dawn2766/dsh-plugin-search'

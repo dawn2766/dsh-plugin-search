@@ -1,0 +1,36 @@
+{
+  "name": "@dawn2766/dsh-plugin-search",
+  "version": "1.0.0",
+  "description": "Light Search for DeepSeek Harness: native search and fetch providers with independent priorities, multi-key routing and health checks.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dawn2766/dsh-plugin-search.git"
+  },
+  "homepage": "https://github.com/dawn2766/dsh-plugin-search#readme",
+  "bugs": { "url": "https://github.com/dawn2766/dsh-plugin-search/issues" },
+  "keywords": ["dsh-plugin", "deepseek-harness", "web-search", "web-fetch", "keenable", "exa", "tavily", "firecrawl"],
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
+  "engines": { "node": ">=22.1.0", "dsh": "^0.4.0-alpha.1" },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js && node --test"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "client.js", "src/*.js", "locale/*.json", "icon.svg", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-renderer", "@deepseek-ai/dsh-client-locale"]
+    }
+  }
+}

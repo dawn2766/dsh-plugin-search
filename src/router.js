@@ -238,7 +238,7 @@ export class Router {
     if (op === 'search' && errors.length && errors.every(e => e.endsWith('/empty'))) {
       return { sources: [], truncated: false };
     }
-    const reason = errors.join(', ') || 'no eligible engine; check enabled keys and cooldowns in Settings';
+    const reason = errors.join(', ') || 'no eligible engine; check enabled keys and cooldowns under Plugins → Light Search';
     throw new Error(`Light Search: ${op} failed (${reason}).`);
   }
 }

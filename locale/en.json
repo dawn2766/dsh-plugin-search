@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Light Search",
-    "description": "Settings → Light Search: manage API keys and rank engines. Keyless options: Keenable Free and Firecrawl Free (limited search), direct fetch and Jina Reader. Services used receive your query or public URL. Checks may use credits. Disabling removes both providers."
+    "description": "In Plugins → Light Search, drag handles to rank search and fetch engines separately. Select an engine to manage or check API keys. Keyless options: Keenable Free and Firecrawl Free (limited search), direct fetch and Jina Reader. Services used receive your query or public URL. Checks may use credits. Disabling removes both providers."
   }
 }

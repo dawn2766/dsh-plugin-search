@@ -1,6 +1,6 @@
 {
   "name": "@dawn2766/dsh-plugin-search",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Light Search for DeepSeek Harness: native search and fetch providers with independent priorities, multi-key routing and health checks.",
   "type": "module",
   "license": "UNLICENSED",

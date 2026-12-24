@@ -5,7 +5,7 @@ DeepSeek Harness 的原生网页搜索与网页获取提供方。直接接入 `w
 ## 开始使用
 
 1. 在 DSH 的 **插件 → 添加插件** 中安装 npm 包 `@dawn2766/dsh-plugin-search`。需要 DSH `^0.4.0-alpha.1`、Node.js 22.1 或更新版本，桌面版使用内置运行时。
-2. 打开 **设置 → 轻搜**，或进入轻搜的插件详情页。分别在 **网页搜索** 与 **网页抓取** 下用上下箭头排序，用开关排除不想使用的服务。改动自动保存。没有密钥时会跳过需要密钥的引擎。
+2. 打开 **插件 → 轻搜**，在插件详情页分别配置 **网页搜索** 和 **网页抓取**。拖动引擎左侧的六点手柄调整优先级，排在上面的引擎优先使用。松开后自动保存，拖动时按 Esc 取消。键盘用户可用 Tab 聚焦手柄，用 ↑ / ↓ 移动一位，Home / End 置顶或置底。开关可禁用不需要的引擎；未配置密钥的服务会自动跳过。
 3. 插件将两项网页提供方的组合默认值设为 `dawn-search`。如果已有其他选择覆盖它，在 **插件 → 官方 → 网页搜索与获取** 下，将希望使用的提供方选为 **轻搜 · Light Search**，然后保存。也可以只替换其中一项。
 
 ## 引擎及默认顺序
@@ -28,7 +28,7 @@ DeepSeek Harness 的原生网页搜索与网页获取提供方。直接接入 `w
 
 查询或网址会发给实际使用的引擎，包括失败后尝试的备用服务。只想本机读取时，在抓取页仅保留 **直接抓取**。请勿提交隐私查询、内网地址、带凭证或签名的 URL。插件拦截常见敏感参数、私有地址及受限域名，直连时校验 DNS 并固定连接地址。若本机代理将域名解析为 `198.18.0.0/15`，直连不会访问此地址，已启用的云端引擎仍可按域名尝试读取。网页内容始终是不可信外部数据。
 
-配置和密钥作为 `dawn-search/pool` 记录由 DSH 凭证服务保管，不写入项目、插件清单或浏览器持久存储。不自动导入 SearchMCP、modsearch 或环境变量中的旧密钥。默认本地凭证服务依赖系统文件权限，不等同于加密保险库。卸载前可在设置里删除不再使用的密钥；从插件删除不会撤销服务商端的密钥。停用或移除插件会注销两个提供方，显式固定过提供方的用户请改选其他服务。
+配置和密钥作为 `dawn-search/pool` 记录由 DSH 凭证服务保管，不写入项目、插件清单或浏览器持久存储。不自动导入 SearchMCP、modsearch 或环境变量中的旧密钥。默认本地凭证服务依赖系统文件权限，不等同于加密保险库。卸载前可在插件详情页删除不再使用的密钥；从插件删除不会撤销服务商端的密钥。停用或移除插件会注销两个提供方，显式固定过提供方的用户请改选其他服务。
 
 `light_search_settings` 工具可查询不含密钥尾号的状态、调整现有顺序或探测已启用的单条密钥。增删、替换和启用密钥或服务只在所有者设置界面操作。不要把密钥粘贴进聊天。此插件不注册 modsearch 的 `x_search` 或 `read_page`。
 
@@ -43,6 +43,6 @@ npm pack --dry-run
 
 ## English
 
-Install `@dawn2766/dsh-plugin-search` from the DSH plugin manager. Open **Settings → Light Search** or the plugin details to rank search and fetch separately. Under **Plugins → Official → Web search and fetch**, select **轻搜 · Light Search** and save if an existing selection overrides the bundle defaults.
+Install `@dawn2766/dsh-plugin-search` from the DSH plugin manager. Open **Plugins → Light Search** and drag the six-dot handles to rank search and fetch separately. The top engine runs first. Drop to save or press Esc to cancel. With a handle focused, use ↑ / ↓ to move one position and Home / End for first or last. Under **Plugins → Official → Web search and fetch**, select **轻搜 · Light Search** and save if an existing selection overrides the bundle defaults.
 
 Keenable, Exa, Tavily and Firecrawl support multiple keys. Keyless search uses Keenable Public and Firecrawl Free; fetch can use direct public HTTP(S) or Jina Reader. Each attempted service receives the query or public URL. Disable unwanted destinations. Anonymous access is subject to provider limits. Manual checks use a real request and may use credits. Keys live in the DSH credential store; per-operation observations and cooldowns live in memory. Never enter keys in chat. No runtime dependencies, sidecar processes or additional listening ports.

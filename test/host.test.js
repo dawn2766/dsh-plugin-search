@@ -172,6 +172,28 @@ test('credential store errors are opaque; incompatible records never reset user 
   await assert.rejects(svc.provider('fetch').ready(), /^Error: storage$/);
 });
 
+test('drop persists one list at a time without changing keys or losing disabled rows', async () => {
+  const storage = memory();
+  const api = settingsRoute(new SearchService(storage));
+  const { state: initial } = (await post(api, incoming)).json;
+  const routes = structuredClone(initial.routes);
+  routes.fetch[1].enabled = false;
+  const save = async revision => (await post(api, { action: 'routes', revision, routes })).json;
+  const { state: first } = await save(initial.revision);
+  routes.search.unshift(routes.search.pop());
+  const { state: second } = await save(first.revision);
+  assert.deepEqual(second.routes.fetch, first.routes.fetch);
+  assert.deepEqual(second.keys, initial.keys);
+  routes.fetch.push(...routes.fetch.splice(1, 1));
+  assert.deepEqual(await save(first.revision), { ok: false, error: 'conflict' });
+  const { state: third } = await save(second.revision);
+  assert.equal(third.routes.fetch.at(-1).enabled, false);
+  assert.deepEqual(third.routes.search, second.routes.search);
+  const reopened = await new SearchService(storage).manage({ action: 'status' });
+  assert.deepEqual(reopened.state.routes, routes);
+  assert.deepEqual(reopened.state.keys, initial.keys);
+});
+
 test('package metadata and client/host endpoints agree', () => {
   const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const pkg = JSON.parse(read('package.json'));

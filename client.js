@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
       search: ['网页搜索', 'Web search'],
       fetch: ['网页抓取', 'Web fetch'],
       priority: ['引擎优先级', 'Engine priority'],
-      hint: ['从上到下尝试已启用的引擎，跳过未配置的服务。改动自动保存。', 'Enabled engines run in order. Unconfigured services are skipped. Changes save automatically.'],
+      hint: ['拖动左侧手柄调整优先级，越靠上越优先。松开后自动保存。', 'Drag the handles on the left to reorder engines. Top runs first. Drop to save.'],
       picker: ['未生效？请在「插件 → 官方 → 网页搜索与获取」分别选择「轻搜 · Light Search」并保存。', 'Not active? Under Plugins → Official → Web search and fetch, choose “轻搜 · Light Search” for each provider and save.'],
       checked: ['本次检测：{status}', 'Check result: {status}'],
       discardRefresh: ['取消编辑并刷新', 'Discard edit and refresh'],
@@ -33,7 +33,10 @@ window.__ModuleLoader__.load({
       attention: ['{n} 条需关注', 'Review: {n}'],
       keyLabel: ['管理 {name} 的 API 密钥', 'Manage {name} API keys'],
       enableEngine: ['启用{op}引擎 {name}', 'Enable {name} for {op}'],
-      moveUp: ['上移 {name}', 'Move {name} up'], moveDown: ['下移 {name}', 'Move {name} down'],
+      reorder: ['调整 {name} 的优先级', 'Reorder {name}'],
+      dragHelp: ['拖动排序，按 Esc 取消。也可用 ↑ ↓ 调整，Home 置顶，End 置底。', 'Drag to reorder, Esc to cancel. Use ↑ ↓ to move, Home for first or End for last.'],
+      position: ['第 {n} 位，共 {total} 位', 'Position {n} of {total}'],
+      reordered: ['已保存：{name} 排在第 {n} 位。', 'Saved: {name} is now in position {n}.'],
       keys: ['API 密钥', 'API keys'],
       shared: ['同一服务的密钥由搜索和抓取共用。密钥存入 DSH 凭证库，保存后仅显示末四位。', 'Search and fetch share this service’s keys. DSH stores them as credentials and shows only the last four characters.'],
       testCost: ['检测会调用真实的{op}接口，可能消耗额度。', 'Checks call the live {op} API and may use credits.'],
@@ -316,6 +319,156 @@ window.__ModuleLoader__.load({
         h('ul', null, keys.map(item => h(KeyRow, { key: item.id, item, panel }))));
     }
 
+    function reordered(rows, from, to) {
+      if (from === to || to < 0 || to >= rows.length) return rows;
+      const result = rows.slice();
+      result.splice(to, 0, ...result.splice(from, 1));
+      return result;
+    }
+
+    // Compare the lifted row's top against the midpoints of the remaining
+    // rows with its original gap removed. A tall, expanded row can still
+    // occupy either end, even when it is taller than all its neighbours.
+    function dropPosition(heights, from, pointerTop) {
+      const height = heights[from];
+      const limit = heights.reduce((sum, h) => sum + h, 0) - height;
+      const top = Math.max(0, Math.min(limit, pointerTop));
+      let offset = 0, origin = 0, to = 0;
+      for (const [i, h] of heights.entries()) {
+        if (i === from) {
+          origin = offset;
+        } else {
+          if (top >= offset + h / 2) to++;
+          offset += h;
+        }
+      }
+      return { dy: top - origin, height, to };
+    }
+
+    // Keep the DOM order stable during capture. Untransformed layout offsets
+    // make the drop thresholds independent of the animated preview.
+    function useReorder(rows, locked, save, t) {
+      const list = useRef(null);
+      const session = useRef(null);
+      const [drag, setDrag] = useState(null);
+      const [pending, setPending] = useState(null);
+
+      async function commit(from, to, handle) {
+        const next = reordered(rows, from, to);
+        if (next === rows) return;
+        const focused = handle.ownerDocument.activeElement === handle;
+        setPending(next);
+        try {
+          await save(next, { place: 'routes', text: 'reordered', args: { name: t(rows[from].id), n: to + 1 } });
+        } finally {
+          setPending(null);
+          if (focused && handle.isConnected && handle.ownerDocument.activeElement === handle.ownerDocument.body) {
+            handle.focus({ preventScroll: true });
+          }
+          if (handle.matches(':focus-visible')) handle.scrollIntoView({ block: 'nearest' });
+        }
+      }
+
+      function begin(event, from) {
+        if (locked || session.current || !event.isPrimary || event.button !== 0) return;
+        const handle = event.currentTarget;
+        const view = handle.ownerDocument.defaultView;
+        const element = list.current;
+        const item = element.children[from];
+        const start = event.clientY;
+        const grab = start - item.getBoundingClientRect().top;
+        const pointer = event.pointerId;
+        let active = false, to = from, y = start, frame;
+        try { handle.setPointerCapture(pointer); } catch { return; }
+        setDrag({ from, to: from });
+        handle.focus({ preventScroll: true });
+
+        function preview() {
+          const heights = Array.from(element.children, row => row.offsetHeight);
+          const position = y - element.getBoundingClientRect().top - grab;
+          const { dy, height, to: target } = dropPosition(heights, from, position);
+          element.style.setProperty('--ls-dy', `${dy}px`);
+          element.style.setProperty('--ls-gap', `${height}px`);
+          if (!active || target !== to) {
+            active = true;
+            to = target;
+            setDrag({ from, to });
+          }
+        }
+        function schedule() {
+          if (frame != null) return;
+          frame = view.requestAnimationFrame(() => {
+            frame = null;
+            preview();
+            // The browser knows which ancestor clips this handle. Scroll just
+            // enough to reveal it and its edge margin, without querying host UI.
+            handle.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
+          });
+        }
+        function move(e) {
+          if (e.pointerId !== pointer) return;
+          y = e.clientY;
+          if (!active && Math.abs(y - start) < 4) return;
+          schedule();
+        }
+        function release() {
+          session.current = null;
+          if (frame != null) view.cancelAnimationFrame(frame);
+          view.removeEventListener('keydown', escape, true);
+          view.removeEventListener('blur', cancel);
+          view.removeEventListener('scroll', scroll, true);
+          if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+          element.style.removeProperty('--ls-dy');
+          element.style.removeProperty('--ls-gap');
+        }
+        function finish(e) {
+          if (e.pointerId !== pointer) return;
+          y = e.clientY;
+          if (active || Math.abs(y - start) >= 4) preview();
+          release();
+          setDrag(null);
+          if (active && from !== to) commit(from, to, handle);
+        }
+        function cancel() { release(); setDrag(null); }
+        function escape(e) {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          cancel();
+        }
+        function scroll() { if (active) schedule(); }
+        session.current = { pointer, move, finish, cancel, release };
+        view.addEventListener('keydown', escape, true);
+        view.addEventListener('blur', cancel);
+        view.addEventListener('scroll', scroll, true);
+      }
+      React.useLayoutEffect(() => () => session.current?.release(), []);
+      React.useLayoutEffect(() => { session.current?.cancel(); }, [rows, locked]);
+
+      function grip(index, id, rank) {
+        const label = t('reorder', { name: t(id) });
+        const disabled = locked || !!drag && drag.from !== index;
+        const cancel = e => { if (session.current?.pointer === e.pointerId) session.current.cancel(); };
+        return h('span', { className: 'ls-grip', role: 'slider', tabIndex: disabled ? -1 : 0,
+          'aria-label': label, title: `${label} · ${t('dragHelp')}`, 'aria-disabled': disabled,
+          'aria-orientation': 'vertical', 'aria-valuemin': 1, 'aria-valuemax': rows.length,
+          'aria-valuenow': rank, 'aria-valuetext': t('position', { n: rank, total: rows.length }),
+          onPointerDown: e => begin(e, index), onPointerMove: e => session.current?.move(e),
+          onPointerUp: e => session.current?.finish(e), onPointerCancel: cancel, onLostPointerCapture: cancel,
+          onKeyDown(e) {
+            if (locked || session.current || e.altKey || e.ctrlKey || e.metaKey) return;
+            const target = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[e.key];
+            if (!Number.isInteger(target)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            commit(index, target, e.currentTarget);
+          } },
+        h('svg', { width: 16, height: 20, viewBox: '0 0 16 20', fill: 'currentColor', 'aria-hidden': true },
+          [4, 10, 16].flatMap(cy => [5, 11].map(cx => h('circle', { key: `${cx}-${cy}`, cx, cy, r: 1.55 })))));
+      }
+      return { list, drag, grip, rows: pending ?? rows };
+    }
+
     function EngineRow({ row, index, page }) {
       const { model, t, op, locked, expanded, expand, edit, save, panelId, anchor } = page;
       const { id, enabled } = row;
@@ -329,18 +482,11 @@ window.__ModuleLoader__.load({
       const warnings = active.filter(item => item.readyAt > page.now ||
         ['auth', 'quota', 'rate_limit'].includes(item.byOp?.[op]?.status)).length;
       const routes = model.state.routes[op];
-      function move(delta) {
-        const direction = delta < 0 ? 'up' : 'down';
-        const label = t(delta < 0 ? 'moveUp' : 'moveDown', { name });
-        const to = index + delta;
-        const disabled = locked || to < 0 || to >= routes.length;
-        return h('button', { type: 'button', className: 'ls-arrow', 'aria-label': label, title: label,
-          'aria-disabled': disabled, onClick: disabled ? undefined : () => {
-            const list = [...routes];
-            [list[to], list[index]] = [list[index], list[to]];
-            save(list);
-          } }, h(Icon, { name: direction }));
-      }
+      const { drag, grip } = page.sort;
+      const lifted = drag?.from === index;
+      const shift = drag && index > drag.from && index <= drag.to ? -1
+        : drag && index < drag.from && index >= drag.to ? 1 : 0;
+      const rank = (lifted ? drag.to : index + shift) + 1;
       function toggle() {
         save(routes.map(item => item === row ? { id, enabled: !enabled } : item));
       }
@@ -354,14 +500,15 @@ window.__ModuleLoader__.load({
           warnings > 0 && h('span', { className: 'ls-warning' }, t('attention', { n: warnings })),
           cloud ? (keys.length ? t('keyCount', { active: active.length, total: keys.length }) : t('add')) : t(id.endsWith('-free') ? 'limited' : 'keyless'),
           cloud && h(Icon, { name: open ? 'up' : 'down', size: 14 }))];
-      return h('li', { className: 'ls-engine' },
+      return h('li', { className: `ls-engine${lifted ? ' ls-lifted' : ''}`,
+        style: shift ? { transform: `translateY(calc(${shift} * var(--ls-gap)))` } : undefined },
         h('div', { className: 'ls-row' },
-          h('span', { className: 'ls-rank', 'aria-hidden': true }, index + 1),
+          grip(index, id, rank),
+          h('span', { className: 'ls-rank', 'aria-hidden': true }, rank),
           cloud ? h('button', { type: 'button', className: 'ls-name', ref: open ? anchor : null,
             'aria-expanded': open, 'aria-controls': open ? panelId : undefined,
             title: t('keyLabel', { name }), 'aria-disabled': locked, onClick: locked ? undefined : toggleKeys }, nameAndStatus)
             : h('div', { className: 'ls-name' }, nameAndStatus),
-          h('div', { className: 'ls-order' }, move(-1), move(1)),
           h(Switch, { label: t('enableEngine', { name, op: t(op) }), disabled: locked, toggle, enabled })),
         open && h(KeyPanel, { ...page, engine: id, keys }));
     }
@@ -392,7 +539,8 @@ window.__ModuleLoader__.load({
       const [editor, setEditor] = useState(null);
       const anchor = useRef(null);
       const returnTo = useRef(null);
-      const locked = !!(busy || editor);
+      const sort = useReorder(state?.routes[op], !!(busy || editor), save, t);
+      const locked = !!(busy || editor || sort.drag);
 
       // Wake up only when the next cooldown expires, without polling the Host.
       const [, tick] = useState(0);
@@ -427,13 +575,13 @@ window.__ModuleLoader__.load({
         setEditor(null);
         notify(message => message?.place === 'editor' ? null : message);
       }
-      function save(rows) {
+      function save(rows, success = { place: 'routes', text: 'saved' }) {
         if (!rows.some(row => row.enabled)) {
           notify({ place: 'routes', error: true, text: 'lastEngine' });
           return;
         }
-        run({ action: 'routes', revision: state.revision, routes: { ...state.routes, [op]: rows } },
-          'routes', { place: 'routes', text: 'saved' });
+        return run({ action: 'routes', revision: state.revision, routes: { ...state.routes, [op]: rows } },
+          'routes', success);
       }
       function change(value) {
         if (op !== value) {
@@ -441,7 +589,7 @@ window.__ModuleLoader__.load({
           notify(null);
         }
       }
-      const page = { t, lang, mobile, model, locked, op, expanded, expand, edit, editor, close,
+      const page = { t, lang, mobile, model, locked, op, expanded, expand, edit, editor, close, sort,
         save, panelId: `${prefix}-keys`, anchor, returnTo, now };
       const noEngine = state && operations.filter(mode => !state.routes[mode].some(row => row.enabled &&
         (!engines.includes(row.id) || state.keys.some(item => item.engine === row.id && item.enabled && !(item.readyAt > now)))));
@@ -456,7 +604,8 @@ window.__ModuleLoader__.load({
           busy?.place === 'routes' || notice?.place === 'routes' ? h(Feedback, { t, model, place: 'routes' }) : state && h('p', null, t('hint'))),
         state && h('div', { role: 'tabpanel', id: `${prefix}-panel`, 'aria-labelledby': `${prefix}-${op}` },
           noEngine.map(mode => h('p', { key: mode, className: 'ls-warning', role: 'status' }, t('unavailableRoute', { op: t(mode) }))),
-          h('ol', { 'aria-label': t('priority') }, state.routes[op].map((row, index) => h(EngineRow, { key: row.id, row, index, page }))),
+          h('ol', { ref: sort.list, className: sort.drag ? 'ls-dragging' : undefined, 'aria-label': t('priority') },
+            sort.rows.map((row, index) => h(EngineRow, { key: row.id, row, index, page }))),
           h('p', { className: 'ls-privacy' }, t(`${op}Privacy`)),
           h('p', { className: 'ls-privacy' }, t('picker'))));
     }
@@ -482,11 +631,11 @@ window.__ModuleLoader__.load({
         appearance: none; border: none; background: transparent; border-radius: 8px; padding: 4px 8px;
         font: inherit; color: inherit; cursor: pointer; transition: background-color 120ms;
       }
-      .dawn-search :is(button,input):focus-visible { outline: 2px solid var(--ls-brand); outline-offset: 2px }
+      .dawn-search :is(button,input,.ls-grip):focus-visible { outline: 2px solid var(--ls-brand); outline-offset: 2px }
       .dawn-search button:is(:disabled,[aria-disabled=true]) { cursor: default }
-      .dawn-search button:disabled, .dawn-search .ls-arrow[aria-disabled=true] { opacity: .4 }
+      .dawn-search button:disabled, .dawn-search .ls-grip[aria-disabled=true] { opacity: .4 }
       .dawn-search .ls-switch[aria-disabled=true] { opacity: .55 }
-      .dawn-search .ls-flex, .dawn-search .ls-actions, .dawn-search .ls-order, .dawn-search .ls-tabs {
+      .dawn-search .ls-flex, .dawn-search .ls-actions, .dawn-search .ls-tabs {
         display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
       }
       .dawn-search .ls-flex { justify-content: space-between; gap: 6px 10px }
@@ -498,13 +647,26 @@ window.__ModuleLoader__.load({
       }
       .dawn-search .ls-summary { margin: 10px 0 6px; min-height: 24px }
       .dawn-search .ls-engine + .ls-engine, .dawn-search .ls-key { border-block-start: 1px solid var(--ls-line) }
-      .dawn-search .ls-row { display: grid; grid-template-columns: 2ch minmax(0,1fr) auto auto; align-items: center; gap: 10px; padding: 7px 0 }
+      .dawn-search ol { position: relative; isolation: isolate }
+      .dawn-search .ls-engine { display: flow-root }
+      .dawn-search .ls-row { display: grid; grid-template-columns: auto 2ch minmax(0,1fr) auto; align-items: center; gap: 6px; padding: 7px 0 }
       .dawn-search .ls-rank { color: var(--ls-dim); font-size: 12px; text-align: center }
       .dawn-search .ls-name { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; text-align: start; padding: 6px; min-height: 36px }
       .dawn-search .ls-name strong { font-size: 14px }
       .dawn-search .ls-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ls-dim); font-size: 12px }
-      .dawn-search .ls-order { gap: 0; flex-wrap: nowrap }
-      .dawn-search .ls-arrow { color: var(--ls-dim); width: 30px; padding: 0 }
+      .dawn-search .ls-grip {
+        display: grid; place-items: center; width: 30px; height: 36px; color: var(--ls-dim);
+        border-radius: 8px; user-select: none; touch-action: none; cursor: grab; scroll-margin-block: 24px;
+      }
+      .dawn-search .ls-grip[aria-disabled=true] { cursor: default; touch-action: auto }
+      .dawn-search .ls-grip[aria-disabled=false]:is(:hover,:focus-visible) { color: var(--ls-brand); background: var(--ls-wash) }
+      .dawn-search .ls-dragging { user-select: none }
+      .dawn-search .ls-dragging .ls-engine:not(.ls-lifted) { transition: transform 130ms ease-out }
+      .dawn-search .ls-lifted {
+        position: relative; z-index: 1; transform: translateY(var(--ls-dy)); background: var(--dsw-alias-bg-layer-1);
+        border-radius: 10px; box-shadow: 0 0 0 1px var(--ls-brand), 0 5px 15px var(--ls-line);
+      }
+      .dawn-search .ls-lifted :is(.ls-grip,.ls-rank) { cursor: grabbing; color: var(--ls-brand) }
       .dawn-search .ls-switch { min-width: 40px; padding: 0; touch-action: manipulation }
       .dawn-search .ls-switch span { display: block; width: 36px; height: 20px; padding: 2px; background: color-mix(in srgb, var(--ls-dim) 48%, transparent); border-radius: 10px }
       .dawn-search .ls-switch span::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--dsw-alias-bg-base); transition: transform 150ms }
@@ -540,17 +702,17 @@ window.__ModuleLoader__.load({
       }
       @container dawn-search (max-width: 330px) {
         .dawn-search .ls-tabs button svg, .dawn-search .ls-rank { display: none }
-        .dawn-search .ls-row { grid-template-columns: minmax(0,1fr) auto auto }
+        .dawn-search .ls-row { grid-template-columns: auto minmax(0,1fr) auto }
         .dawn-search .ls-refresh { padding-inline: 2px }
       }
       @media (pointer: coarse) {
         .dawn-search button { min-height: 44px }
-        .dawn-search .ls-arrow { width: 44px }
+        .dawn-search .ls-grip { width: 44px; height: 44px }
         .dawn-search .ls-switch { min-width: 44px }
         .dawn-search input { font-size: 16px }
       }
       @media (prefers-reduced-motion: reduce) {
-        .dawn-search button, .dawn-search .ls-switch span::before { transition: none }
+        .dawn-search button, .dawn-search .ls-switch span::before, .dawn-search .ls-dragging .ls-engine:not(.ls-lifted) { transition: none }
       }
     `;
 
@@ -559,17 +721,9 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const dictionary = column => Object.fromEntries(Object.entries(copy).map(([key, pair]) => [key, pair[column]]));
         ctx.effect(() => ctx.locale.register(namespace, { zh: dictionary(0), en: dictionary(1) }));
-        const t = ctx.locale.bind(namespace);
-        function Settings(props) {
-          if (props.view === 'summary') return props.t('title');
-          return h(Page, { t: props.t, useMobile: props.useMobile, lang: ctx.locale.getLocale().active });
-        }
-        function contribute(name, options, component) {
-          ctx.slots.inject(name, () => ctx.slots.register({ name, ...options }, component));
-        }
-        contribute('plugins.bundle.config', { key: '@dawn2766/dsh-plugin-search', locale: namespace }, Settings);
-        contribute('settings.section', { id: namespace, label: () => t('title'), order: 31, locale: namespace }, Settings);
-        contribute('settings.section.icon', { id: namespace }, Icon);
+        const name = 'plugins.bundle.config';
+        ctx.slots.inject(name, () => ctx.slots.register({ name, key: '@dawn2766/dsh-plugin-search', locale: namespace },
+          props => h(Page, { t: props.t, useMobile: props.useMobile, lang: ctx.locale.getLocale().active })));
       },
     };
   },
